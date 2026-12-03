@@ -73,7 +73,7 @@ export function MfaVerify({ factorId, admin }: { factorId: string; admin: boolea
 }
 
 export function MfaSetup() {
-  const [setup, setSetup] = useState<{ factorId: string; qr: string; secret: string } | null>(null);
+  const [setup, setSetup] = useState<{ factorId: string; qr: string; secret: string; uri: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -117,15 +117,37 @@ export function MfaSetup() {
       <ol className="space-y-5 text-sm text-body">
         <li>
           <p>
-            <b className="text-ink">1.</b> In the app, tap <b className="text-ink">+</b> and scan this code.
+            <b className="text-ink">1.</b> Open the <b className="text-ink">authenticator app</b>, tap <b className="text-ink">+</b> → <b className="text-ink">Scan a QR code</b>, and
+            point it at this code.
           </p>
-          {/* Supabase returns the QR as an SVG data URL. */}
+          <p className="mt-1.5 text-[13px]">
+            Don&apos;t use the phone&apos;s normal camera or Google Lens. They only show an &quot;otpauth://…&quot; link and can&apos;t add the account.
+          </p>
+          {/* Own QR (one crisp path, white border). Shown at full size: shrinking it makes it hard to scan. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={setup.qr} alt="QR code to add RohTre Media Portal to your authenticator app" width={184} height={184} className="mt-3 rounded-2xl border border-line bg-white p-2" />
+          <img
+            src={setup.qr}
+            alt="QR code to add RohTre Media Portal to your authenticator app"
+            width={232}
+            height={232}
+            className="mt-3 rounded-2xl border border-line bg-white [image-rendering:pixelated]"
+          />
+          <a
+            href={setup.uri}
+            className="mt-3 inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[13px] font-semibold text-ink transition hover:bg-soft sm:hidden"
+          >
+            <Smartphone className="h-4 w-4" /> On this phone? Add to authenticator app
+          </a>
           <details className="mt-3">
             <summary className="cursor-pointer text-[13px] font-semibold text-ink">Can&apos;t scan? Type a key instead</summary>
+            <p className="mt-2 text-[13px]">
+              In the app choose <b className="text-ink">Enter a setup key</b>. Account: <b className="text-ink">RohTre Media Portal</b>, key below, type{" "}
+              <b className="text-ink">Time based</b>.
+            </p>
             <div className="mt-2 flex items-center gap-2">
-              <code className="min-w-0 flex-1 break-all rounded-xl bg-soft px-3 py-2 font-mono text-[13px] text-ink">{setup.secret}</code>
+              <code className="min-w-0 flex-1 break-all rounded-xl bg-soft px-3 py-2 font-mono text-[13px] tracking-wide text-ink">
+                {setup.secret.match(/.{1,4}/g)?.join(" ")}
+              </code>
               <Button variant="secondary" size="sm" onClick={copy} aria-label="Copy key">
                 <Copy className="h-3.5 w-3.5" />
               </Button>

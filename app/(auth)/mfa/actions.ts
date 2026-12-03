@@ -1,8 +1,9 @@
 "use server";
 
+import QRCode from "qrcode";
 import { getSession, hasAdminRights, homeFor, isFormer } from "@/lib/auth";
 
-export type EnrollResult = { ok: true; factorId: string; qr: string; secret: string } | { ok: false; error: string };
+export type EnrollResult = { ok: true; factorId: string; qr: string; secret: string; uri: string } | { ok: false; error: string };
 export type VerifyResult = { ok: true; next: string } | { ok: false; error: string };
 
 const ISSUER = "RohTre Media Portal";
@@ -30,7 +31,16 @@ export async function startEnroll(): Promise<EnrollResult> {
 
   const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: `Authenticator ${new Date().toISOString().slice(0, 10)}`, issuer: ISSUER });
   if (error || !data) return { ok: false, error: "Could not start setup. Please try again." };
-  return { ok: true, factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
+  // Our own QR: one crisp path with a proper white border. Supabase's version is hundreds of
+  // tiny squares that blur and show hairline gaps when scaled, which some phones can't read.
+  let qr = data.totp.qr_code;
+  try {
+    const svg = await QRCode.toString(data.totp.uri, { type: "svg", errorCorrectionLevel: "M", margin: 4, color: { dark: "#000000", light: "#ffffff" } });
+    qr = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+  } catch {
+    // keep Supabase's QR
+  }
+  return { ok: true, factorId: data.id, qr, secret: data.totp.secret, uri: data.totp.uri };
 }
 
 /** Checks a 6-digit code. On success the session is upgraded (aal2) and the cookie updated. */
