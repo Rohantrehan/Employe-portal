@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BadgeCheck, ChevronLeft, ChevronRight, Send, Users, Wallet } from "lucide-react";
+import { BadgeCheck, ChevronLeft, ChevronRight, Hourglass, Send, Wallet } from "lucide-react";
 import { PageHeader, StatTile } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { requireRole } from "@/lib/auth";
@@ -41,6 +41,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
     rating: r.rating == null ? null : Number(r.rating),
     bonus: r.performance_bonus == null ? null : Number(r.performance_bonus),
     night: r.night_shift_pay == null ? null : Number(r.night_shift_pay),
+    deduction: r.deduction == null ? null : Number(r.deduction),
     remarks: (r.remarks as string | null) ?? "",
     net: r.net_pay == null ? null : Number(r.net_pay),
     status: (r.status as PayslipStatus | null) ?? null,
@@ -52,7 +53,11 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   const saved = rows.filter((r) => r.payslipId);
   const published = rows.filter((r) => r.status === "published");
   const paid = rows.filter((r) => r.paymentStatus === "paid");
-  const total = saved.reduce((s, r) => s + (r.net ?? 0), 0);
+  const sum = (list: PayrollRow[]) => list.reduce((s, r) => s + (r.net ?? 0), 0);
+  const total = sum(saved);
+  // Still to pay: every saved payslip that isn't marked paid (drafts included).
+  const due = saved.filter((r) => r.paymentStatus !== "paid");
+  const notSaved = rows.length - saved.length;
 
   const navBtn = "grid h-10 w-10 place-items-center rounded-full border border-line bg-white text-ink transition-colors hover:bg-app";
   const href = (mm: string) => `/admin/payroll?month=${mm}`;
@@ -62,7 +67,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       <PageHeader
         eyebrow="Company"
         title="Payroll"
-        description="Net pay = (Basic + Excellence bonus + Night shift pay) × rating multiplier. The difference shows as the performance bonus."
+        description="Net pay = (Basic + Excellence + Night shift) × rating multiplier − Deduction."
         actions={
           <div className="flex items-center gap-2">
             <Link href={href(shiftMonth(month, -1))} className={navBtn} aria-label="Previous month">
@@ -79,10 +84,23 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       {error && <p className="mt-6 rounded-2xl bg-tint-2 px-4 py-3 text-sm font-medium text-brand">Could not load payroll for this month.</p>}
 
       <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <StatTile label="Employees" value={rows.length} sub={`${saved.length} with a payslip`} icon={<Users />} tone="dark" />
-        <StatTile label="Total net pay" value={formatINR(total)} sub="Saved payslips" icon={<Wallet />} tone="brand" />
+        <StatTile
+          label="Total net pay"
+          value={formatINR(total)}
+          sub={`${saved.length} of ${rows.length} employees saved${notSaved ? ` · ${notSaved} not saved yet` : ""}`}
+          icon={<Wallet />}
+          tone="dark"
+        />
+        <StatTile label="Paid" value={formatINR(sum(paid))} sub={`${paid.length} ${paid.length === 1 ? "person" : "people"} paid`} icon={<BadgeCheck />} tone="success" />
+        <StatTile
+          label="Due to pay"
+          value={formatINR(sum(due))}
+          sub={due.length ? `${due.length} ${due.length === 1 ? "person" : "people"} still to pay` : saved.length ? "Everyone is paid" : "Nothing saved yet"}
+          icon={<Hourglass />}
+          tone="brand"
+          className={due.length ? "ring-2 ring-brand/25" : undefined}
+        />
         <StatTile label="Published" value={`${published.length} / ${rows.length}`} sub="Visible to employees" icon={<Send />} tone="info" />
-        <StatTile label="Paid" value={`${paid.length} / ${published.length || 0}`} sub="Of published" icon={<BadgeCheck />} tone="success" />
       </div>
 
       <div className="mt-6">

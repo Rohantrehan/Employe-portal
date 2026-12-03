@@ -20,7 +20,7 @@ export default async function PayslipsPage() {
   const [{ data }] = await Promise.all([
     supabase
       .from("payslips")
-      .select("id, month, working_days, present_days, leave_days, overtime_hours, basic_salary, excellence_bonus, rating, performance_bonus, night_shift_pay, remarks, net_pay, payment_status, paid_on, payment_ref")
+      .select("id, month, working_days, present_days, leave_days, overtime_hours, basic_salary, excellence_bonus, rating, performance_bonus, night_shift_pay, deduction, remarks, net_pay, payment_status, paid_on, payment_ref")
       .eq("employee_id", profile.id)
       .order("month", { ascending: false }),
   ]);
@@ -32,6 +32,7 @@ export default async function PayslipsPage() {
     rating: s.rating == null ? null : Number(s.rating),
     performance_bonus: Number(s.performance_bonus),
     night_shift_pay: Number(s.night_shift_pay),
+    deduction: Number(s.deduction ?? 0),
     net_pay: Number(s.net_pay),
   }));
   const latest = slips[0];
@@ -59,6 +60,7 @@ export default async function PayslipsPage() {
                   Basic {formatINR(latest.basic_salary)}
                   {latest.excellence_bonus > 0 && <> · Excellence {formatINR(latest.excellence_bonus)}</>} · Performance {formatINR(latest.performance_bonus)}
                   {latest.night_shift_pay > 0 && <> · Night shift {formatINR(latest.night_shift_pay)}</>}
+                  {latest.deduction > 0 && <> · Deduction −{formatINR(latest.deduction)}</>}
                 </p>
                 {latestRating && (
                   <p className="mt-1 text-sm text-white/60">
@@ -115,6 +117,7 @@ export default async function PayslipsPage() {
                   <TH className="text-right">Excellence</TH>
                   <TH className="text-right">Performance</TH>
                   <TH className="text-right">Night shift</TH>
+                  <TH className="text-right">Deduction</TH>
                   <TH className="text-right">Net pay</TH>
                   <TH>Payment</TH>
                   <TH />
@@ -131,6 +134,9 @@ export default async function PayslipsPage() {
                       {s.rating != null && <span className="block text-[11px]">rating {s.rating}</span>}
                     </TD>
                     <TD className="text-right tabular-nums text-body">{formatINR(s.night_shift_pay)}</TD>
+                    <TD className={s.deduction > 0 ? "text-right font-semibold tabular-nums text-brand" : "text-right tabular-nums text-body"}>
+                      {s.deduction > 0 ? `−${formatINR(s.deduction)}` : formatINR(0)}
+                    </TD>
                     <TD className="text-right font-extrabold tabular-nums">{formatINR(s.net_pay)}</TD>
                     <TD>
                       {s.payment_status === "paid" ? (

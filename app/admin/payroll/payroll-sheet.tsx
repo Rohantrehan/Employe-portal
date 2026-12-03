@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, Download, Eye, Info, MessageSquareText, MoreHorizontal, Save, Send, Trash2, Undo2, Users } from "lucide-react";
@@ -13,7 +14,6 @@ import { Modal } from "@/components/ui/modal";
 import { Avatar, EmptyState } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { formatDate, formatINR } from "@/lib/format";
-import { formatHours } from "@/lib/overtime";
 import { DEFAULT_RATING, RATINGS, multiplierText, performanceBonus, ratingInfo, type PaymentStatus, type PayslipStatus } from "@/lib/payroll";
 import { deleteDraft, saveDrafts, setPaid, setPublished } from "./actions";
 
@@ -37,6 +37,7 @@ export type PayrollRow = {
   rating: number | null;
   bonus: number | null;
   night: number | null;
+  deduction: number | null;
   remarks: string;
   net: number | null;
   status: PayslipStatus | null;
@@ -45,8 +46,8 @@ export type PayrollRow = {
   paymentRef: string | null;
 };
 
-type Draft = { basic: string; excellence: string; rating: string; night: string; remarks: string };
-const MONEY = ["basic", "excellence", "night"] as const;
+type Draft = { basic: string; excellence: string; rating: string; night: string; deduction: string; remarks: string };
+const MONEY = ["basic", "excellence", "night", "deduction"] as const;
 
 /** Leaves above this in a month count against the rating. */
 const LEAVE_LIMIT = 5;
@@ -56,20 +57,34 @@ const toDraft = (r: PayrollRow): Draft => ({
   excellence: String(r.excellence ?? 0),
   rating: String(r.rating ?? DEFAULT_RATING),
   night: String(r.night ?? 0),
+  deduction: String(r.deduction ?? 0),
   remarks: r.remarks ?? "",
 });
 
 const n = (v: string) => (v.trim() === "" || Number.isNaN(Number(v)) ? NaN : Number(v));
 const num = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(1));
 
-/** Bonus + net for a draft row, worked out the same way the database does. */
-function calc(d: Draft) {
+type Calc = { gross: number; bonus: number; after: number; deduction: number; net: number };
+
+/** The row's sum, worked out the same way the database does:
+ *  (Basic + Excellence + Night shift) × multiplier − Deduction. */
+function calc(d: Draft): Calc {
   const basic = n(d.basic);
   const exc = n(d.excellence);
   const night = n(d.night);
-  const bonus = basic >= 0 && exc >= 0 && night >= 0 ? performanceBonus(basic, exc, night, Number(d.rating)) : NaN;
-  const net = [basic, exc, bonus, night].every(Number.isFinite) ? basic + exc + bonus + night : NaN;
-  return { bonus, net };
+  const deduction = n(d.deduction);
+  const ok = basic >= 0 && exc >= 0 && night >= 0;
+  const gross = ok ? basic + exc + night : NaN;
+  const bonus = ok ? performanceBonus(basic, exc, night, Number(d.rating)) : NaN;
+  const after = gross + bonus;
+  return { gross, bonus, after, deduction, net: deduction >= 0 ? after - deduction : NaN };
+}
+
+/** The saved numbers of a published (locked) slip. */
+function savedCalc(r: PayrollRow): Calc {
+  const gross = (r.basic ?? 0) + (r.excellence ?? 0) + (r.night ?? 0);
+  const bonus = r.bonus ?? 0;
+  return { gross, bonus, after: gross + bonus, deduction: r.deduction ?? 0, net: r.net ?? 0 };
 }
 
 export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: PayrollRow[]; month: string; today: string; isCurrentMonth: boolean }) {
@@ -77,7 +92,7 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
   const [pending, start] = useTransition();
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(rows.map((r) => [r.employeeId, toDraft(r)])));
   const [paying, setPaying] = useState<PayrollRow | null>(null);
-  const [menu, setMenu] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null);
   const [noting, setNoting] = useState<PayrollRow | null>(null);
 
   const isLocked = (r: PayrollRow) => r.status === "published";
@@ -92,6 +107,7 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
           n(d.excellence) !== r.excellence ||
           Number(d.rating) !== r.rating ||
           n(d.night) !== r.night ||
+          n(d.deduction) !== (r.deduction ?? 0) ||
           d.remarks.trim() !== (r.remarks ?? "").trim()
         );
       }),
@@ -101,7 +117,8 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
   const savedDrafts = rows.filter((r) => r.status === "draft");
   const invalid = changed.some((r) => {
     const d = drafts[r.employeeId];
-    return MONEY.some((k) => !(n(d[k]) >= 0)) || !ratingInfo(Number(d.rating)) || d.remarks.length > 500;
+    const c = calc(d);
+    return MONEY.some((k) => !(n(d[k]) >= 0)) || !ratingInfo(Number(d.rating)) || d.remarks.length > 500 || !(c.net >= 0);
   });
 
   const set = (id: string, k: keyof Draft, v: string) => setDrafts((p) => ({ ...p, [id]: { ...p[id], [k]: v } }));
@@ -121,7 +138,7 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
         month,
         changed.map((r) => {
           const d = drafts[r.employeeId];
-          return { employeeId: r.employeeId, name: r.name, basic: n(d.basic), excellence: n(d.excellence), rating: Number(d.rating), night: n(d.night), remarks: d.remarks };
+          return { employeeId: r.employeeId, name: r.name, basic: n(d.basic), excellence: n(d.excellence), rating: Number(d.rating), night: n(d.night), deduction: n(d.deduction), remarks: d.remarks };
         }),
       ),
     );
@@ -134,8 +151,12 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
     );
   }
 
-  const moneyInput = (r: PayrollRow, k: (typeof MONEY)[number], locked: boolean, label: string) => {
+  const moneyInput = (r: PayrollRow, k: (typeof MONEY)[number], locked: boolean, label: string, bad = false) => {
     const d = drafts[r.employeeId];
+    if (locked) {
+      const v = k === "basic" ? r.basic : k === "excellence" ? r.excellence : k === "night" ? r.night : r.deduction;
+      return <span className={cn("block w-[92px] text-right tabular-nums", k === "deduction" && v ? "font-semibold text-brand" : "text-ink")}>{formatINR(v ?? 0)}</span>;
+    }
     return (
       <input
         type="number"
@@ -148,7 +169,8 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
         aria-label={`${label} for ${r.name}`}
         className={cn(
           "h-10 w-[92px] rounded-xl border bg-white px-2.5 text-right tabular-nums outline-none transition focus:border-brand focus:ring-4 focus:ring-tint disabled:border-transparent disabled:bg-transparent disabled:text-ink",
-          n(d[k]) >= 0 ? "border-line" : "border-brand",
+          n(d[k]) >= 0 && !bad ? "border-line" : "border-brand",
+          k === "deduction" && n(d[k]) > 0 && "text-brand",
         )}
       />
     );
@@ -189,19 +211,24 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
 
       <Card className="overflow-hidden">
         <div className="w-full overflow-x-auto">
-          <table className="w-full min-w-[1180px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[1240px] border-collapse text-left text-sm">
             <thead className="bg-soft">
               <tr className="text-[11px] font-bold uppercase tracking-wider text-body">
                 <th className="border-b border-line px-5 py-3">Employee</th>
-                <th className="border-b border-line px-3 py-3" title="Present / working days">Present</th>
-                <th className="border-b border-line px-3 py-3" title={`More than ${LEAVE_LIMIT} leaves lowers the rating`}>Leave</th>
-                <th className="border-b border-line px-3 py-3" title="Days marked late this month">Late</th>
-                <th className="border-b border-line px-3 py-3" title="Approved extra hours">Extra</th>
-                <th className="border-b border-line px-3 py-3">Basic (₹)</th>
-                <th className="border-b border-line px-3 py-3">Excellence (₹)</th>
-                <th className="border-b border-line px-3 py-3">Rating</th>
-                <th className="border-b border-line px-3 py-3 text-right" title="(Basic + Excellence + Night shift) × (multiplier − 1)">Perf. bonus</th>
-                <th className="border-b border-line px-3 py-3">Night shift (₹)</th>
+                <th className="border-b border-line px-2 py-3 text-right">Basic</th>
+                <Op head>+</Op>
+                <th className="border-b border-line px-2 py-3 text-right">Excellence</th>
+                <Op head>+</Op>
+                <th className="border-b border-line px-2 py-3 text-right">Night shift</th>
+                <Op head>=</Op>
+                <th className="border-b border-line px-2 py-3 text-right" title="Basic + Excellence + Night shift">Total</th>
+                <Op head>×</Op>
+                <th className="border-b border-line px-2 py-3">Rating</th>
+                <Op head>=</Op>
+                <th className="border-b border-line px-2 py-3 text-right" title="Total × multiplier. The difference is the performance bonus.">After rating</th>
+                <Op head>−</Op>
+                <th className="border-b border-line px-2 py-3 text-right">Deduction</th>
+                <Op head>=</Op>
                 <th className="border-b border-line px-3 py-3 text-right">Net pay</th>
                 <th className="border-b border-line px-3 py-3">Status</th>
                 <th className="border-b border-line px-3 py-3" />
@@ -211,13 +238,13 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
               {rows.map((r) => {
                 const d = drafts[r.employeeId];
                 const locked = isLocked(r);
-                const live = calc(d);
-                const bonus = locked ? r.bonus ?? 0 : live.bonus;
-                const net = locked ? r.net ?? 0 : live.net;
+                const c = locked ? savedCalc(r) : calc(d);
                 const rating = locked ? r.rating : Number(d.rating);
                 const info = ratingInfo(rating);
                 const dirty = changed.includes(r);
                 const remarks = locked ? r.remarks : d.remarks;
+                const tooMuch = !locked && c.deduction > 0 && !(c.net >= 0);
+                const money = (v: number) => (Number.isFinite(v) ? formatINR(v) : "—");
                 return (
                   <tr key={r.employeeId} className={cn("align-middle", dirty && "bg-tint-2/40")}>
                     <td className="px-5 py-3">
@@ -238,26 +265,17 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-3 tabular-nums">
-                      <b>{num(r.presentDays)}</b>
-                      <span className="text-body"> / {num(r.workingDays)}</span>
-                    </td>
-                    <td className="px-3 py-3 tabular-nums">
-                      {r.leaveDays > LEAVE_LIMIT ? (
-                        <span className="font-bold text-warning" title={`More than ${LEAVE_LIMIT} leaves this month`}>
-                          {num(r.leaveDays)} ⚠
-                        </span>
-                      ) : (
-                        <span className="text-body">{num(r.leaveDays)}</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-3 tabular-nums">{r.lateDays ? <b className="text-warning">{r.lateDays}</b> : <span className="text-body">0</span>}</td>
-                    <td className="px-3 py-3 tabular-nums">{r.overtimeHours ? <b>{formatHours(r.overtimeHours)}</b> : <span className="text-body">—</span>}</td>
-                    <td className="px-3 py-2">{moneyInput(r, "basic", locked, "Basic")}</td>
-                    <td className="px-3 py-2">{moneyInput(r, "excellence", locked, "Excellence bonus")}</td>
-                    <td className="px-3 py-2">
+                    <td className="px-2 py-2">{moneyInput(r, "basic", locked, "Basic")}</td>
+                    <Op>+</Op>
+                    <td className="px-2 py-2">{moneyInput(r, "excellence", locked, "Excellence bonus")}</td>
+                    <Op>+</Op>
+                    <td className="px-2 py-2">{moneyInput(r, "night", locked, "Night shift pay")}</td>
+                    <Op>=</Op>
+                    <td className="px-2 py-3 text-right font-semibold tabular-nums text-ink">{money(c.gross)}</td>
+                    <Op>×</Op>
+                    <td className="px-2 py-2">
                       {locked ? (
-                        <span className="font-semibold text-ink">{info ? `${num(info.value)} · ${multiplierText(info.multiplier)}` : "—"}</span>
+                        <span className="whitespace-nowrap font-semibold text-ink">{info ? `${num(info.value)} · ${multiplierText(info.multiplier)}` : "—"}</span>
                       ) : (
                         <select
                           value={d.rating}
@@ -274,9 +292,22 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
                         </select>
                       )}
                     </td>
-                    <td className={cn("px-3 py-3 text-right font-semibold tabular-nums", bonus < 0 ? "text-brand" : "text-ink")}>{Number.isFinite(bonus) ? formatINR(bonus) : "—"}</td>
-                    <td className="px-3 py-2">{moneyInput(r, "night", locked, "Night shift pay")}</td>
-                    <td className="px-3 py-3 text-right text-base font-extrabold tabular-nums text-ink">{Number.isFinite(net) ? formatINR(net) : "—"}</td>
+                    <Op>=</Op>
+                    <td className="px-2 py-3 text-right tabular-nums">
+                      <span className="block font-semibold text-ink">{money(c.after)}</span>
+                      {Number.isFinite(c.bonus) && c.bonus !== 0 && (
+                        <span className={cn("block whitespace-nowrap text-[11.5px] font-semibold", c.bonus < 0 ? "text-brand" : "text-success")}>
+                          {c.bonus > 0 ? "+" : "−"}
+                          {formatINR(Math.abs(c.bonus))} {c.bonus > 0 ? "bonus" : "penalty"}
+                        </span>
+                      )}
+                    </td>
+                    <Op>−</Op>
+                    <td className="px-2 py-2" title={tooMuch ? "More than the pay after rating" : undefined}>
+                      {moneyInput(r, "deduction", locked, "Deduction", tooMuch)}
+                    </td>
+                    <Op>=</Op>
+                    <td className="px-3 py-3 text-right text-base font-extrabold tabular-nums text-ink">{money(c.net)}</td>
                     <td className="px-3 py-3">
                       {!r.status ? (
                         <Badge>Not saved</Badge>
@@ -290,7 +321,7 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
                         <Badge tone="info">Published</Badge>
                       )}
                     </td>
-                    <td className="relative whitespace-nowrap px-3 py-3 text-right">
+                    <td className="whitespace-nowrap px-3 py-3 text-right">
                       <button
                         type="button"
                         onClick={() => setNoting(r)}
@@ -305,32 +336,15 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
                         {remarks.trim() && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand" aria-hidden />}
                       </button>
                       {r.payslipId && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setMenu(menu === r.employeeId ? null : r.employeeId)}
-                            aria-label={`Actions for ${r.name}`}
-                            aria-expanded={menu === r.employeeId}
-                            className="inline-grid h-9 w-9 cursor-pointer place-items-center rounded-full text-body hover:bg-app hover:text-ink"
-                          >
-                            <MoreHorizontal className="h-4 w-4" />
-                          </button>
-                          {menu === r.employeeId && (
-                            <RowMenu
-                              row={r}
-                              dirty={dirty}
-                              onClose={() => setMenu(null)}
-                              onPublish={() => run(() => setPublished([r.payslipId!], true))}
-                              onUnpublish={() => run(() => setPublished([r.payslipId!], false))}
-                              onPaid={() => {
-                                setMenu(null);
-                                setPaying(r);
-                              }}
-                              onUnpaid={() => run(() => setPaid(r.payslipId!, false, null, ""))}
-                              onDelete={() => run(() => deleteDraft(r.payslipId!))}
-                            />
-                          )}
-                        </>
+                        <button
+                          type="button"
+                          onClick={(e) => setMenu(menu?.id === r.employeeId ? null : { id: r.employeeId, rect: e.currentTarget.getBoundingClientRect() })}
+                          aria-label={`Actions for ${r.name}`}
+                          aria-expanded={menu?.id === r.employeeId}
+                          className="inline-grid h-9 w-9 cursor-pointer place-items-center rounded-full text-body hover:bg-app hover:text-ink"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
+                        </button>
                       )}
                     </td>
                   </tr>
@@ -341,6 +355,27 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
         </div>
       </Card>
 
+      {menu &&
+        (() => {
+          const r = rows.find((x) => x.employeeId === menu.id);
+          if (!r?.payslipId) return null;
+          return (
+            <RowMenu
+              row={r}
+              anchor={menu.rect}
+              dirty={changed.includes(r)}
+              onClose={() => setMenu(null)}
+              onPublish={() => run(() => setPublished([r.payslipId!], true))}
+              onUnpublish={() => run(() => setPublished([r.payslipId!], false))}
+              onPaid={() => {
+                setMenu(null);
+                setPaying(r);
+              }}
+              onUnpaid={() => run(() => setPaid(r.payslipId!, false, null, ""))}
+              onDelete={() => run(() => deleteDraft(r.payslipId!))}
+            />
+          );
+        })()}
       {paying && <PaidModal row={paying} today={today} onClose={() => setPaying(null)} />}
       {noting && (
         <RemarksModal
@@ -352,6 +387,19 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
         />
       )}
     </>
+  );
+}
+
+/** A + − × = sign between the columns, so each row reads like a sum. */
+function Op({ children, head }: { children: string; head?: boolean }) {
+  return head ? (
+    <th className="w-5 border-b border-line px-0 py-3 text-center text-sm font-bold text-body/60" aria-hidden>
+      {children}
+    </th>
+  ) : (
+    <td className="w-5 px-0 py-3 text-center text-base font-bold text-body/50" aria-hidden>
+      {children}
+    </td>
   );
 }
 
@@ -388,15 +436,15 @@ function RatingGuide() {
         </table>
         <div className="space-y-2 text-body">
           <p>
-            <b className="text-ink">Performance bonus</b> = (Basic + Excellence bonus + Night shift) × (multiplier − 1), so net pay = (Basic + Excellence + Night shift) × multiplier. At rating 3 it is negative and shows on the payslip as a
-            performance adjustment.
+            <b className="text-ink">Net pay</b> = (Basic + Excellence + Night shift) × multiplier − Deduction. The part the multiplier adds is the performance bonus; at
+            rating 3 it is negative and shows on the payslip as a performance adjustment. Write the reason for a deduction in the remarks.
           </p>
           <p>
             <b className="text-ink">Raises the rating:</b> active on the team server, deliverables on time, extra initiative, smooth revisions.
           </p>
           <p>
             <b className="text-ink">Lowers it:</b> late arrivals, missed deadlines without notice, wrong or badly named files, more than {LEAVE_LIMIT} leaves in a month,
-            frequent re-renders, poor folder hygiene. The <b className="text-ink">Late</b> and <b className="text-ink">Leave</b> columns help with the first and fourth.
+            frequent re-renders, poor folder hygiene. Check Attendance and Leave for late days and leaves.
           </p>
         </div>
       </div>
@@ -455,6 +503,7 @@ function RemarksModal({ row, locked, value, onSave, onClose }: { row: PayrollRow
 
 function RowMenu({
   row,
+  anchor,
   dirty,
   onClose,
   onPublish,
@@ -464,6 +513,7 @@ function RowMenu({
   onDelete,
 }: {
   row: PayrollRow;
+  anchor: DOMRect;
   dirty: boolean;
   onClose: () => void;
   onPublish: () => void;
@@ -474,10 +524,30 @@ function RowMenu({
 }) {
   const item = "flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold text-ink hover:bg-app disabled:cursor-not-allowed disabled:opacity-50";
   const pdf = `/api/payslips/${row.payslipId}/pdf`;
-  return (
+  // Close when the page or the table scrolls (the menu is pinned to the screen) or on Escape.
+  useEffect(() => {
+    const close = () => onClose();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", key);
+    };
+  }, [onClose]);
+  // Drawn on top of the page (not inside the table's scroll box), opening upwards when there's no room below.
+  const MENU_H = 230;
+  const up = anchor.bottom + MENU_H + 8 > window.innerHeight && anchor.top > MENU_H + 8;
+  const style: React.CSSProperties = {
+    right: Math.max(8, window.innerWidth - anchor.right),
+    ...(up ? { bottom: window.innerHeight - anchor.top + 6 } : { top: anchor.bottom + 6 }),
+  };
+  return createPortal(
     <>
-      <div className="fixed inset-0 z-10" onClick={onClose} aria-hidden />
-      <div className="animate-pop absolute right-3 top-12 z-20 w-56 rounded-2xl border border-line bg-white p-1.5 text-left shadow-pop" role="menu">
+      <div className="fixed inset-0 z-40" onClick={onClose} aria-hidden />
+      <div style={style} className="animate-pop fixed z-50 w-56 rounded-2xl border border-line bg-white p-1.5 text-left shadow-pop" role="menu">
         <a href={`${pdf}?view=1`} target="_blank" rel="noopener" className={item} role="menuitem" onClick={onClose}>
           <Eye className="h-4 w-4" /> Preview PDF
         </a>
@@ -509,7 +579,8 @@ function RowMenu({
           </>
         )}
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
 

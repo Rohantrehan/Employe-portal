@@ -49,6 +49,7 @@ export type PayslipData = {
   rating: number | null;
   performance_bonus: number;
   night_shift_pay: number;
+  deduction: number;
   remarks: string | null;
   net_pay: number;
   status: "draft" | "published";
@@ -80,6 +81,7 @@ export function PayslipDocument({ p }: { p: PayslipData }) {
     ["Excellence Bonus", p.excellence_bonus],
     [perfLabel, p.performance_bonus],
     ["Night Shift Pay", p.night_shift_pay],
+    ...(Number(p.deduction) > 0 ? ([["Deduction", -Number(p.deduction)]] as [string, number][]) : []),
   ];
 
   return (
@@ -174,7 +176,7 @@ export function PayslipDocument({ p }: { p: PayslipData }) {
             </>
           )}
           <Text style={[s.words, { marginTop: 18, fontSize: 8 }]}>
-            {r ? "Performance bonus = (Basic + Excellence Bonus + Night Shift Pay) × (rating multiplier − 1). " : ""}
+            {r ? "Net pay = (Basic + Excellence Bonus + Night Shift Pay) × rating multiplier − Deduction. " : ""}
             This is a computer-generated payslip and does not require a signature.
           </Text>
         </View>

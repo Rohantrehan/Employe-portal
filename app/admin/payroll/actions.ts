@@ -16,6 +16,7 @@ const rowSchema = z.object({
   excellence: money,
   rating: z.coerce.number().refine((v) => [3, 3.5, 4, 4.5, 5].includes(v), "Pick a rating: 5, 4.5, 4, 3.5 or 3"),
   night: money,
+  deduction: money,
   remarks: z.string().trim().max(500, "Remarks can be at most 500 characters").default(""),
 });
 
@@ -39,6 +40,7 @@ export async function saveDrafts(month: string, rows: z.input<typeof rowSchema>[
       p_rating: r.data.rating,
       p_night: r.data.night,
       p_remarks: r.data.remarks,
+      p_deduction: r.data.deduction,
     });
     if (error) {
       revalidate();
