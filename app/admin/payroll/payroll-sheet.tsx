@@ -67,7 +67,7 @@ function calc(d: Draft) {
   const basic = n(d.basic);
   const exc = n(d.excellence);
   const night = n(d.night);
-  const bonus = basic >= 0 && exc >= 0 ? performanceBonus(basic, exc, Number(d.rating)) : NaN;
+  const bonus = basic >= 0 && exc >= 0 && night >= 0 ? performanceBonus(basic, exc, night, Number(d.rating)) : NaN;
   const net = [basic, exc, bonus, night].every(Number.isFinite) ? basic + exc + bonus + night : NaN;
   return { bonus, net };
 }
@@ -200,7 +200,7 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
                 <th className="border-b border-line px-3 py-3">Basic (₹)</th>
                 <th className="border-b border-line px-3 py-3">Excellence (₹)</th>
                 <th className="border-b border-line px-3 py-3">Rating</th>
-                <th className="border-b border-line px-3 py-3 text-right" title="(Basic + Excellence) × (multiplier − 1)">Perf. bonus</th>
+                <th className="border-b border-line px-3 py-3 text-right" title="(Basic + Excellence + Night shift) × (multiplier − 1)">Perf. bonus</th>
                 <th className="border-b border-line px-3 py-3">Night shift (₹)</th>
                 <th className="border-b border-line px-3 py-3 text-right">Net pay</th>
                 <th className="border-b border-line px-3 py-3">Status</th>
@@ -388,7 +388,7 @@ function RatingGuide() {
         </table>
         <div className="space-y-2 text-body">
           <p>
-            <b className="text-ink">Performance bonus</b> = (Basic + Excellence bonus) × (multiplier − 1). At rating 3 it is negative and shows on the payslip as a
+            <b className="text-ink">Performance bonus</b> = (Basic + Excellence bonus + Night shift) × (multiplier − 1), so net pay = (Basic + Excellence + Night shift) × multiplier. At rating 3 it is negative and shows on the payslip as a
             performance adjustment.
           </p>
           <p>

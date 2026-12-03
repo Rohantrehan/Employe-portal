@@ -62,7 +62,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       <PageHeader
         eyebrow="Company"
         title="Payroll"
-        description="Net pay = Basic + Excellence bonus + Performance bonus + Night shift pay. The performance bonus comes from the rating: (Basic + Excellence) × (multiplier − 1)."
+        description="Net pay = (Basic + Excellence bonus + Night shift pay) × rating multiplier. The difference shows as the performance bonus."
         actions={
           <div className="flex items-center gap-2">
             <Link href={href(shiftMonth(month, -1))} className={navBtn} aria-label="Previous month">

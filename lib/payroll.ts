@@ -65,11 +65,11 @@ export function ratingInfo(rating: number | null | undefined) {
   return RATINGS.find((r) => r.value === Number(rating)) ?? null;
 }
 
-/** Performance bonus = (Basic + Excellence bonus) × (multiplier − 1). Negative at rating 3. */
-export function performanceBonus(basic: number, excellence: number, rating: number) {
+/** Performance bonus = (Basic + Excellence bonus + Night shift pay) × (multiplier − 1). Negative at rating 3. */
+export function performanceBonus(basic: number, excellence: number, night: number, rating: number) {
   const m = ratingInfo(rating)?.multiplier;
   if (m == null) return NaN;
-  return Math.round((basic + excellence) * (m - 1) * 100) / 100;
+  return Math.round((basic + excellence + night) * (m - 1) * 100) / 100;
 }
 
 /** "×1.10" */

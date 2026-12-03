@@ -174,7 +174,7 @@ export function PayslipDocument({ p }: { p: PayslipData }) {
             </>
           )}
           <Text style={[s.words, { marginTop: 18, fontSize: 8 }]}>
-            {r ? "Performance bonus = (Basic + Excellence Bonus) × (rating multiplier − 1). " : ""}
+            {r ? "Performance bonus = (Basic + Excellence Bonus + Night Shift Pay) × (rating multiplier − 1). " : ""}
             This is a computer-generated payslip and does not require a signature.
           </Text>
         </View>
