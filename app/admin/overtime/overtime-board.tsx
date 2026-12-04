@@ -46,7 +46,7 @@ export function OvertimeBoard({ pending, monthEntries, monthName }: { pending: A
       } else row.pending += e.hours;
       map.set(e.employeeId, row);
     }
-    return [...map.values()].sort((a, b) => b.approved - a.approved);
+    return [...map.values()].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
   }, [monthEntries]);
 
   const decided = monthEntries.filter((e) => e.status !== "pending");

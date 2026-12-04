@@ -16,7 +16,7 @@ export default async function EmployeesPage() {
       .from("profiles")
       .select("id, emp_code, full_name, email, designation, role, is_hr, is_active, left_on, date_of_joining, avatar_url, department_id, departments(name)")
       .order("is_active", { ascending: false })
-      .order("full_name"),
+      .order("emp_code"),
     supabase.from("departments").select("id, name").order("name"),
   ]);
 

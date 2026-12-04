@@ -42,16 +42,16 @@ export default async function AdminDashboard() {
       .from("contracts")
       .select("employee_id, starts_on, ends_on, profiles!contracts_employee_id_fkey(full_name, is_active, left_on)")
       .gte("ends_on", new Date(Date.parse(todayIST() + "T00:00:00Z") - 30 * 86_400_000).toISOString().slice(0, 10)),
-    supabase.from("employee_tasks").select("employee_id, kind, owner, done_at, profiles!employee_tasks_employee_id_fkey(full_name)"),
+    supabase.from("employee_tasks").select("employee_id, kind, owner, done_at, profiles!employee_tasks_employee_id_fkey(full_name, emp_code)"),
     supabase.rpc("vault_rotation_needed"),
   ]);
   const toRotate = (rotation ?? []) as { item_id: string; name: string; people: string[] }[];
   // Onboarding / offboarding lists that still have open steps.
-  type TRow = { employee_id: string; kind: "onboarding" | "offboarding"; owner: string; done_at: string | null; profiles: { full_name: string } | null };
+  type TRow = { employee_id: string; kind: "onboarding" | "offboarding"; owner: string; done_at: string | null; profiles: { full_name: string; emp_code: string } | null };
   const openLists = Object.values(
-    ((taskRows ?? []) as unknown as TRow[]).reduce<Record<string, { id: string; name: string; kind: TRow["kind"]; total: number; done: number; mine: number }>>((acc, t) => {
+    ((taskRows ?? []) as unknown as TRow[]).reduce<Record<string, { id: string; name: string; code: string; kind: TRow["kind"]; total: number; done: number; mine: number }>>((acc, t) => {
       const k = t.employee_id + t.kind;
-      const g = (acc[k] ??= { id: t.employee_id, name: t.profiles?.full_name ?? "—", kind: t.kind, total: 0, done: 0, mine: 0 });
+      const g = (acc[k] ??= { id: t.employee_id, name: t.profiles?.full_name ?? "—", code: t.profiles?.emp_code ?? "", kind: t.kind, total: 0, done: 0, mine: 0 });
       g.total += 1;
       if (t.done_at) g.done += 1;
       else if (t.owner === "admin") g.mine += 1;
@@ -59,7 +59,7 @@ export default async function AdminDashboard() {
     }, {}),
   )
     .filter((g) => g.done < g.total)
-    .sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "offboarding" ? -1 : 1));
+    .sort((a, b) => (a.kind === b.kind ? a.code.localeCompare(b.code, undefined, { numeric: true }) : a.kind === "offboarding" ? -1 : 1));
   // Contracts that end within 30 days (or ended in the last 30) with no renewal and no exit recorded.
   const today0 = todayIST();
   type CRow = { employee_id: string; starts_on: string; ends_on: string; profiles: { full_name: string; is_active: boolean; left_on: string | null } | null };

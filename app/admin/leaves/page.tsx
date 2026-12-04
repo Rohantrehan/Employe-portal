@@ -67,7 +67,7 @@ export default async function AdminLeavesPage({ searchParams }: { searchParams: 
     // Contract leave: the contract that covers today (or the end of a past year / start of next year).
     const on = year === thisYear ? today : year < thisYear ? `${year}-12-31` : `${year}-01-01`;
     const [{ data: emps }, bals] = await Promise.all([
-      supabase.from("profiles").select("id, full_name, emp_code, avatar_url").eq("role", "employee").eq("is_active", true).order("full_name"),
+      supabase.from("profiles").select("id, full_name, emp_code, avatar_url").eq("role", "employee").eq("is_active", true).order("emp_code"),
       balancesOn(supabase, on),
     ]);
     balances = (emps ?? []).map((e) => ({

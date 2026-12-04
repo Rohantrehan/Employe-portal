@@ -46,7 +46,7 @@ export default async function VaultItemPage({ params }: { params: Promise<{ id: 
       .eq("item_id", id)
       .order("at", { ascending: false })
       .limit(200),
-    supabase.from("profiles").select("id, full_name, left_on").eq("role", "employee").eq("is_active", true).order("full_name"),
+    supabase.from("profiles").select("id, full_name, left_on").eq("role", "employee").eq("is_active", true).order("emp_code"),
     supabase.rpc("vault_rotation_needed"),
   ]);
   if (!item || item.archived_at) notFound();
