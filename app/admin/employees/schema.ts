@@ -49,8 +49,8 @@ const baseSchema = z.object({
     .nullable()
     .optional(),
   basic_salary: z.coerce.number({ message: "Enter an amount" }).min(0, "Cannot be negative").max(100_000_000, "Too large"),
-  /** Form value: HR is stored as an employee with is_hr. */
-  role: z.enum(["employee", "hr", "admin"]).default("employee"),
+  /** Form value: HR / Manager are stored as an employee with is_hr / is_manager. */
+  role: z.enum(["employee", "manager", "hr", "admin"]).default("employee"),
   schedule: z.enum(["standard", "custom", "none"]).default("standard"),
   shift_start: hhmm,
   shift_end: hhmm,

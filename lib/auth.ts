@@ -20,6 +20,8 @@ export type Profile = {
   former_access: boolean;
   /** An employee who also has full admin rights (and clocks in like everyone else). */
   is_hr: boolean;
+  /** A normal employee who can also see the "Team today" page. */
+  is_manager: boolean;
 };
 
 /** Admin panel access: admins and HR. */

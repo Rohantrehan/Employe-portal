@@ -13,11 +13,12 @@ export type ActionResult<T = undefined> =
   | { ok: false; error?: string; fieldErrors?: Record<string, string> };
 
 /** Form access value → what is stored (profile role + HR flag, and the login's app_metadata). */
-function accessOf(access: "employee" | "hr" | "admin") {
+function accessOf(access: "employee" | "manager" | "hr" | "admin") {
   const role = access === "admin" ? "admin" : "employee";
-  return { role, is_hr: access === "hr", meta: { role, hr: access === "hr" } } as const;
+  return { role, is_hr: access === "hr", is_manager: access === "manager", meta: { role, hr: access === "hr" } } as const;
 }
-const accessLabel = (p: { role: string; is_hr?: boolean | null }) => (p.role === "admin" ? "admin" : p.is_hr ? "hr" : "employee");
+const accessLabel = (p: { role: string; is_hr?: boolean | null; is_manager?: boolean | null }) =>
+  p.role === "admin" ? "admin" : p.is_hr ? "hr" : p.is_manager ? "manager" : "employee";
 
 /** "Already works here" part of the new-employee form. */
 function readExistingContract(raw: Record<string, string>):
@@ -102,6 +103,7 @@ export async function createEmployee(
       basic_salary: input.basic_salary,
       role: access.role,
       is_hr: access.is_hr,
+      is_manager: access.is_manager,
       schedule: input.schedule,
       shift_start: input.schedule === "custom" ? input.shift_start : null,
       shift_end: input.schedule === "custom" ? input.shift_end : null,
@@ -148,7 +150,7 @@ export async function updateEmployee(id: string, _prev: ActionResult | undefined
   if (!parsed.success) return { ok: false, fieldErrors: fieldErrorsOf(parsed.error) };
   const input = parsed.data;
 
-  const { data: current } = await supabase.from("profiles").select("email, role, is_hr").eq("id", id).single();
+  const { data: current } = await supabase.from("profiles").select("email, role, is_hr, is_manager").eq("id", id).single();
   if (!current) return { ok: false, error: "Employee not found." };
   if (id === me.id && input.role !== accessLabel(current)) {
     return { ok: false, fieldErrors: { role: "You can't change your own access" } };
@@ -180,6 +182,7 @@ export async function updateEmployee(id: string, _prev: ActionResult | undefined
       basic_salary: input.basic_salary,
       role: access.role,
       is_hr: access.is_hr,
+      is_manager: access.is_manager,
       schedule: input.schedule,
       shift_start: input.schedule === "custom" ? input.shift_start : null,
       shift_end: input.schedule === "custom" ? input.shift_end : null,

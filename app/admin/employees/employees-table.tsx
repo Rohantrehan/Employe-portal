@@ -20,6 +20,7 @@ export type EmployeeRow = {
   designation: string | null;
   role: "admin" | "employee";
   is_hr: boolean;
+  is_manager: boolean;
   is_active: boolean;
   left_on: string | null;
   date_of_joining: string | null;
@@ -139,6 +140,7 @@ export function EmployeesTable({ employees, departments }: { employees: Employee
                         <StatusBadge e={e} />
                         {e.role === "admin" && <Badge tone="dark">Admin</Badge>}
                         {e.is_hr && <Badge tone="dark">HR</Badge>}
+                        {e.is_manager && <Badge tone="info">Manager</Badge>}
                       </div>
                     </TD>
                     <TD className="text-body">

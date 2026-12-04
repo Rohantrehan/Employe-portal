@@ -54,6 +54,7 @@ export const NAV: Record<Area, NavGroup[]> = {
       items: [
         { href: "/app", label: "Dashboard", icon: LayoutDashboard, exact: true },
         { href: "/app/attendance", label: "Attendance", icon: Clock3 },
+        { href: "/app/team", label: "Team today", icon: Radio, optional: true },
       ],
     },
     {

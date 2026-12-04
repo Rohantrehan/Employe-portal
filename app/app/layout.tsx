@@ -22,6 +22,7 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
   // "Getting started" shows once onboarding has begun; the badge counts the steps they still have to do.
   const badges: Record<string, number> = { "/app/requests": (reqs ?? []).filter(unreadForEmployee).length };
   if (grants) badges["/app/access"] = 0;
+  if (profile.is_manager) badges["/app/team"] = 0;
   if (steps?.length) badges["/app/setup"] = steps.filter((t) => t.owner === "employee" && !t.done_at).length;
   const shift = shiftData as MyShift | null;
   // A night shift keeps the date it started on.
@@ -37,7 +38,7 @@ export default async function EmployeeLayout({ children }: { children: React.Rea
         name: profile.full_name,
         email: profile.email,
         avatarUrl: profile.avatar_url,
-        subtitle: profile.is_hr ? "HR" : (profile.designation ?? profile.emp_code),
+        subtitle: profile.is_hr ? "HR" : profile.is_manager ? "Manager" : (profile.designation ?? profile.emp_code),
       }}
       switchTo={profile.is_hr ? { href: "/admin", label: "Admin panel" } : undefined}
     >
