@@ -19,7 +19,12 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   // Default to last month: payroll is usually prepared after the month ends.
   const month = m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m) && m <= current ? m : shiftMonth(current, -1);
 
-  const { data, error } = await supabase.rpc("payroll_month", { p_month: `${month}-01` });
+  const [{ data, error }, { data: qrRows }] = await Promise.all([
+    supabase.rpc("payroll_month", { p_month: `${month}-01` }),
+    supabase.from("payment_qrs").select("employee_id, status").in("status", ["active", "pending"]),
+  ]);
+  const withQr = new Set((qrRows ?? []).filter((q) => q.status === "active").map((q) => q.employee_id as string));
+  const qrPending = new Set((qrRows ?? []).filter((q) => q.status === "pending").map((q) => q.employee_id as string));
   const rows: PayrollRow[] = (data ?? []).map((r: Record<string, unknown>) => ({
     employeeId: r.employee_id as string,
     name: r.full_name as string,
@@ -48,6 +53,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
     paymentStatus: (r.payment_status as PaymentStatus | null) ?? null,
     paidOn: (r.paid_on as string | null) ?? null,
     paymentRef: (r.payment_ref as string | null) ?? null,
+    hasQr: withQr.has(r.employee_id as string),
+    qrPending: qrPending.has(r.employee_id as string),
   }));
 
   const saved = rows.filter((r) => r.payslipId);
@@ -67,7 +74,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       <PageHeader
         eyebrow="Company"
         title="Payroll"
-        description="Net pay = (Basic + Excellence + Night shift) × rating multiplier − Deduction."
+        description="Net pay = (Basic + Excellence + Night shift) × rating multiplier − Deduction. Click a name to see their payment QR."
         actions={
           <div className="flex items-center gap-2">
             <Link href={href(shiftMonth(month, -1))} className={navBtn} aria-label="Previous month">

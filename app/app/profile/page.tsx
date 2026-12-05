@@ -4,7 +4,11 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Avatar, PageHeader } from "@/components/ui/misc";
 import { requireRole } from "@/lib/auth";
 import { formatDate, formatINR, formatPhone, todayIST } from "@/lib/format";
+import { Badge } from "@/components/ui/badge";
+import { QrUpload } from "@/components/payment-qr/qr-upload";
+import { loadQr } from "@/lib/payment-qr";
 import { PasswordForm, PhoneForm } from "./profile-forms";
+import { submitMyQr } from "./qr-actions";
 
 export const metadata: Metadata = { title: "Profile" };
 
@@ -27,6 +31,7 @@ export default async function ProfilePage() {
     .select("phone, date_of_joining, basic_salary, departments(name)")
     .eq("id", profile.id)
     .single<{ phone: string | null; date_of_joining: string | null; basic_salary: number; departments: { name: string } | null }>();
+  const qr = await loadQr(supabase, profile.id, { images: true });
 
   const since = tenure(me?.date_of_joining ?? null, todayIST());
   const rows: [React.ReactNode, string, React.ReactNode][] = [
@@ -76,6 +81,43 @@ export default async function ProfilePage() {
             <CardHeader title="Contact" description="Keep your phone number up to date." />
             <CardBody>
               <PhoneForm phone={me?.phone ? formatPhone(me.phone) : null} />
+            </CardBody>
+          </Card>
+          <Card>
+            <CardHeader
+              title="Salary payment QR"
+              description="Your UPI QR code. The company scans it to pay your salary."
+              action={qr.pending ? <Badge tone="warning" dot>Waiting for approval</Badge> : qr.active ? <Badge tone="success" dot>In use</Badge> : null}
+            />
+            <CardBody className="space-y-5">
+              <div className="flex flex-wrap gap-6">
+                {qr.active && (
+                  <figure>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {qr.active.url && <img src={qr.active.url} alt="Your payment QR" className="h-40 w-40 rounded-2xl border border-line bg-white object-contain p-2" />}
+                    <figcaption className="mt-2 text-xs text-body">In use since {formatDate(qr.active.since)}</figcaption>
+                  </figure>
+                )}
+                {qr.pending && (
+                  <figure>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {qr.pending.url && <img src={qr.pending.url} alt="New QR waiting for approval" className="h-40 w-40 rounded-2xl border border-dashed border-warning bg-white object-contain p-2 opacity-80" />}
+                    <figcaption className="mt-2 text-xs text-body">New one sent {formatDate(qr.pending.sentAt)} · waiting for an admin</figcaption>
+                  </figure>
+                )}
+              </div>
+              {!qr.active && !qr.pending && <p className="text-sm text-body">You haven&apos;t added a payment QR yet.</p>}
+              {qr.pending && qr.active && <p className="text-sm text-body">Until it&apos;s approved, your salary is paid to the QR that&apos;s in use now.</p>}
+              {qr.lastRejected && (
+                <p className="rounded-2xl bg-tint-2 px-4 py-3 text-sm font-medium text-brand">
+                  Your last QR was not approved{qr.lastRejected.note ? `: ${qr.lastRejected.note}` : "."} Please upload a new one.
+                </p>
+              )}
+              <QrUpload
+                action={submitMyQr}
+                label={qr.active || qr.pending ? "Change QR" : "Upload QR"}
+                submitLabel="Send for approval"
+              />
             </CardBody>
           </Card>
           <Card>

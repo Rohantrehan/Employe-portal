@@ -16,6 +16,9 @@ import { ContractLeavePanel, type ContractType, type PanelBalance, type PanelCon
 import { balancesOn, periodText, total, usable } from "@/lib/leave";
 import { ChecklistPanel, type Milestone } from "./checklist-panel";
 import { contractClass, ITEM_COLUMNS, TASK_COLUMNS, type ChecklistItem, type Task } from "@/lib/checklists";
+import { QrUpload } from "@/components/payment-qr/qr-upload";
+import { loadQr } from "@/lib/payment-qr";
+import { adminSetQr } from "./qr-actions";
 import { ExitPanel, type AdminLetter, type ExitInfo, type FinalPayslip, type LetterEvent } from "./exit-panel";
 
 export const metadata: Metadata = { title: "Employee" };
@@ -82,6 +85,8 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
     .map((g) => g.item as unknown as { id: string; name: string })
     .sort((a, b) => a.name.localeCompare(b.name));
   if (!emp) notFound();
+  // Status only: the QR image itself is shown on the payroll sheet.
+  const qr = emp.role === "employee" ? await loadQr(supabase, emp.id, { images: false }) : null;
 
   const isMe = emp.id === me.id;
   const allLetters = ((letters ?? []) as AdminLetter[]).map((l) => ({ ...l, salary: l.salary == null ? null : Number(l.salary) }));
@@ -277,6 +282,35 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
               </dl>
             </CardBody>
           </Card>
+
+          {qr && (
+            <Card>
+              <CardHeader
+                title="Payment QR"
+                description="For paying salary. Open it from Payroll."
+                action={qr.pending ? <Badge tone="warning" dot>New one to approve</Badge> : qr.active ? <Badge tone="success" dot>On file</Badge> : <Badge>Not added</Badge>}
+              />
+              <CardBody className="space-y-4 text-sm">
+                {qr.active && (
+                  <p className="text-body">
+                    In use since <b className="text-ink">{formatDate(qr.active.since)}</b>
+                    {qr.active.byAdmin ? " (uploaded by an admin)" : " (sent by the employee)"}.
+                  </p>
+                )}
+                {qr.pending && (
+                  <p className="rounded-2xl bg-warning-tint px-3.5 py-2.5 font-medium text-warning">
+                    {firstName} sent a new QR on {formatDate(qr.pending.sentAt)}.{" "}
+                    <Link href="/admin/payroll" className="underline underline-offset-2">Check and approve it in Payroll</Link> (click their name).
+                  </p>
+                )}
+                {isMe ? (
+                  <p className="text-body">Upload your own QR from your profile; another admin approves it.</p>
+                ) : (
+                  <QrUpload action={adminSetQr.bind(null, emp.id)} label={qr.active ? "Replace QR" : "Upload QR"} submitLabel="Save QR" />
+                )}
+              </CardBody>
+            </Card>
+          )}
 
           <Card>
             <CardHeader title="Leave balance" description="Unpaid leave has no limit." />

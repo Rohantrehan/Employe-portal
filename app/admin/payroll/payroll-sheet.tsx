@@ -2,9 +2,8 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BadgeCheck, Download, Eye, Info, MessageSquareText, MoreHorizontal, Save, Send, Trash2, Undo2, Users } from "lucide-react";
+import { BadgeCheck, Download, QrCode, Eye, Info, MessageSquareText, MoreHorizontal, Save, Send, Trash2, Undo2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,8 +13,9 @@ import { Modal } from "@/components/ui/modal";
 import { Avatar, EmptyState } from "@/components/ui/misc";
 import { cn } from "@/lib/cn";
 import { formatDate, formatINR } from "@/lib/format";
-import { DEFAULT_RATING, RATINGS, multiplierText, performanceBonus, ratingInfo, type PaymentStatus, type PayslipStatus } from "@/lib/payroll";
+import { DEFAULT_RATING, RATINGS, monthTitle, multiplierText, performanceBonus, ratingInfo, type PaymentStatus, type PayslipStatus } from "@/lib/payroll";
 import { deleteDraft, saveDrafts, setPaid, setPublished } from "./actions";
+import { QrModal } from "./qr-modal";
 
 export type PayrollRow = {
   employeeId: string;
@@ -44,6 +44,9 @@ export type PayrollRow = {
   paymentStatus: PaymentStatus | null;
   paidOn: string | null;
   paymentRef: string | null;
+  /** Has a payment QR on file / has sent a new one that waits for approval. */
+  hasQr: boolean;
+  qrPending: boolean;
 };
 
 type Draft = { basic: string; excellence: string; rating: string; night: string; deduction: string; remarks: string };
@@ -94,6 +97,7 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
   const [paying, setPaying] = useState<PayrollRow | null>(null);
   const [menu, setMenu] = useState<{ id: string; rect: DOMRect } | null>(null);
   const [noting, setNoting] = useState<PayrollRow | null>(null);
+  const [qrFor, setQrFor] = useState<PayrollRow | null>(null);
 
   const isLocked = (r: PayrollRow) => r.status === "published";
   const changed = useMemo(
@@ -251,9 +255,16 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
                       <div className="flex items-center gap-3">
                         <Avatar name={r.name} src={r.avatar} size={34} />
                         <div className="min-w-0">
-                          <Link href={`/admin/employees/${r.employeeId}`} className="block truncate font-semibold text-ink hover:text-brand">
-                            {r.name}
-                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => setQrFor(r)}
+                            title="Show payment QR"
+                            className="flex max-w-full cursor-pointer items-center gap-1.5 text-left font-semibold text-ink hover:text-brand"
+                          >
+                            <span className="truncate">{r.name}</span>
+                            <QrCode className={cn("h-3.5 w-3.5 shrink-0", r.hasQr ? "text-body" : "text-line")} aria-label={r.hasQr ? "Payment QR on file" : "No payment QR"} />
+                            {r.qrPending && <span className="h-2 w-2 shrink-0 rounded-full bg-warning" aria-label="New QR to approve" title="New QR to approve" />}
+                          </button>
                           <p className="truncate text-xs text-body">
                             {r.empCode}
                             {r.leftOn ? (
@@ -377,6 +388,17 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
           );
         })()}
       {paying && <PaidModal row={paying} today={today} onClose={() => setPaying(null)} />}
+      {qrFor && (
+        <QrModal
+          row={qrFor}
+          monthName={monthTitle(month)}
+          onClose={() => setQrFor(null)}
+          onMarkPaid={() => {
+            setPaying(qrFor);
+            setQrFor(null);
+          }}
+        />
+      )}
       {noting && (
         <RemarksModal
           row={noting}
