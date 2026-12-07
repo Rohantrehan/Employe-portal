@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Phone, Search, Users } from "lucide-react";
+import { Check, Circle, Phone, Search, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Avatar, EmptyState } from "@/components/ui/misc";
@@ -24,6 +24,8 @@ export type TeamNowRow = {
   status: AttendanceStatus | null;
   is_late: boolean | null;
   shift: string | null;
+  /** Today's tasks: planned at clock-in, plus extra ones added at clock-out. */
+  tasks: { id: string; title: string; planned: boolean; done: boolean }[];
 };
 
 type Filter = "all" | "working" | "missing" | "done" | "away";
@@ -121,6 +123,31 @@ export function TeamNow({ rows }: { rows: TeamNowRow[] }) {
                     </div>
                   )}
                 </dl>
+
+                {r.tasks.length > 0 ? (
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-body">
+                      Tasks · {r.tasks.filter((t) => t.done).length}/{r.tasks.length} done
+                    </p>
+                    <ul className="mt-2 space-y-1.5">
+                      {r.tasks.map((t) => (
+                        <li key={t.id} className="flex items-start gap-2 text-sm">
+                          {t.done ? (
+                            <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-label="Done" />
+                          ) : (
+                            <Circle className="mt-0.5 h-4 w-4 shrink-0 text-line" aria-label="Not done" />
+                          )}
+                          <span className={t.done ? "text-body line-through decoration-line" : "text-ink"}>
+                            {t.title}
+                            {!t.planned && <span className="ml-1.5 text-xs font-semibold text-body">(extra)</span>}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  r.clock_in && <p className="text-sm text-body">No tasks added.</p>
+                )}
 
                 {r.phone ? (
                   <a

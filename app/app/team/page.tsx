@@ -30,6 +30,7 @@ export default async function TeamTodayPage() {
       status: (r.status as AttendanceStatus | null) ?? null,
       is_late: (r.is_late as boolean | null) ?? null,
       shift: r.shift_start && r.shift_end ? `${r.shift_start}–${r.shift_end}` : null,
+      tasks: ((r.tasks as TeamNowRow["tasks"] | null) ?? []).map((t) => ({ id: t.id, title: t.title, planned: t.planned, done: t.done })),
     }),
   );
 
