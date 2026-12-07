@@ -12,11 +12,12 @@ import { Modal } from "@/components/ui/modal";
 import { Skeleton } from "@/components/ui/misc";
 import { formatDate, formatINR } from "@/lib/format";
 import type { QrInfo } from "@/lib/payment-qr";
+import { setPaid } from "./actions";
 import { getPaymentQr, reviewPaymentQr } from "./qr-actions";
 import type { PayrollRow } from "./payroll-sheet";
 
 /** Payroll only: the employee's payment QR, to scan and pay their salary. New QRs sent by the employee are approved here. */
-export function QrModal({ row, monthName, onClose, onMarkPaid }: { row: PayrollRow; monthName: string; onClose: () => void; onMarkPaid: () => void }) {
+export function QrModal({ row, monthName, today, onClose, onMarkPaid }: { row: PayrollRow; monthName: string; today: string; onClose: () => void; onMarkPaid: () => void }) {
   const router = useRouter();
   const [qr, setQr] = useState<QrInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,13 +46,24 @@ export function QrModal({ row, monthName, onClose, onMarkPaid }: { row: PayrollR
     });
 
   const canMarkPaid = row.status === "published" && row.paymentStatus !== "paid";
+  const [paying, startPay] = useTransition();
+
+  // One click after scanning: marks it paid today, then closes.
+  const paymentDone = () =>
+    startPay(async () => {
+      const res = await setPaid(row.payslipId!, true, today, "");
+      if (!res.ok) return void toast.error(res.error ?? "Could not mark as paid");
+      toast.success(`${row.name} marked as paid · ${formatINR(row.net ?? 0)}`);
+      onClose();
+      router.refresh();
+    });
   const amount = row.net ?? null;
 
   return (
     <Modal
       open
       size={qr?.pending ? "lg" : "md"}
-      onClose={() => !pending && onClose()}
+      onClose={() => !pending && !paying && onClose()}
       title={`Pay ${row.name}`}
       description={`${row.empCode} · ${monthName}`}
       footer={
@@ -60,8 +72,8 @@ export function QrModal({ row, monthName, onClose, onMarkPaid }: { row: PayrollR
             Open profile
           </Link>
           {canMarkPaid && (
-            <Button onClick={onMarkPaid} disabled={pending}>
-              <BadgeCheck className="h-4 w-4" /> Mark as paid
+            <Button variant="secondary" onClick={onMarkPaid} disabled={pending || paying}>
+              Other date / add reference
             </Button>
           )}
         </>
@@ -74,10 +86,15 @@ export function QrModal({ row, monthName, onClose, onMarkPaid }: { row: PayrollR
         </div>
         {row.paymentStatus === "paid" ? (
           <Badge tone="success" dot>Paid{row.paidOn ? ` ${formatDate(row.paidOn)}` : ""}</Badge>
-        ) : row.status === "published" ? (
-          <Badge tone="brand" dot>To pay</Badge>
+        ) : canMarkPaid ? (
+          <Button onClick={paymentDone} loading={paying} disabled={pending} className="!bg-success hover:!bg-success/90 hover:!shadow-none">
+            <BadgeCheck className="h-4 w-4" /> Payment done
+          </Button>
         ) : row.status === "draft" ? (
-          <Badge tone="warning" dot>Draft</Badge>
+          <span className="text-right">
+            <Badge tone="warning" dot>Draft</Badge>
+            <span className="mt-1 block text-xs text-body">Publish the payslip to mark it paid</span>
+          </span>
         ) : null}
       </div>
 

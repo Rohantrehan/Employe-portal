@@ -392,6 +392,7 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
         <QrModal
           row={qrFor}
           monthName={monthTitle(month)}
+          today={today}
           onClose={() => setQrFor(null)}
           onMarkPaid={() => {
             setPaying(qrFor);
