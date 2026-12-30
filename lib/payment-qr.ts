@@ -33,7 +33,7 @@ export async function uploadQrImage(supabase: SupabaseClient, employeeId: string
 }
 
 export type QrInfo = {
-  active: { id: string; url: string | null; since: string; byAdmin: boolean } | null;
+  active: { id: string; url: string | null; since: string; byAdmin: boolean; selfApproved: boolean } | null;
   pending: { id: string; url: string | null; sentAt: string } | null;
   lastRejected: { note: string | null; at: string } | null;
 };
@@ -42,7 +42,7 @@ export type QrInfo = {
 export async function loadQr(supabase: SupabaseClient, employeeId: string, opts: { images: boolean }): Promise<QrInfo> {
   const { data } = await supabase
     .from("payment_qrs")
-    .select("id, path, status, uploaded_by, created_at, reviewed_at, review_note")
+    .select("id, path, status, uploaded_by, reviewed_by, created_at, reviewed_at, review_note")
     .eq("employee_id", employeeId)
     .order("created_at", { ascending: false })
     .limit(20);
@@ -60,7 +60,7 @@ export async function loadQr(supabase: SupabaseClient, employeeId: string, opts:
   }
   return {
     active: active
-      ? { id: active.id, url: urls.get(active.path) ?? null, since: active.reviewed_at ?? active.created_at, byAdmin: active.uploaded_by !== employeeId }
+      ? { id: active.id, url: urls.get(active.path) ?? null, since: active.reviewed_at ?? active.created_at, byAdmin: active.uploaded_by !== employeeId, selfApproved: active.uploaded_by === employeeId && active.reviewed_by === employeeId }
       : null,
     pending: pending ? { id: pending.id, url: urls.get(pending.path) ?? null, sentAt: pending.created_at } : null,
     // Only worth showing if nothing newer happened since.

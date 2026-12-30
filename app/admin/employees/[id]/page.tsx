@@ -294,7 +294,13 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
                 {qr.active && (
                   <p className="text-body">
                     In use since <b className="text-ink">{formatDate(qr.active.since)}</b>
-                    {qr.active.byAdmin ? " (uploaded by an admin)" : " (sent by the employee)"}.
+                    {qr.active.byAdmin ? " (uploaded by an admin)" : qr.active.selfApproved ? "" : " (sent by the employee)"}.
+                    {qr.active.selfApproved && (
+                      <>
+                        {" "}
+                        <Badge tone="warning">Self-approved by HR</Badge>
+                      </>
+                    )}
                   </p>
                 )}
                 {qr.pending && (
@@ -304,7 +310,9 @@ export default async function EmployeeDetailPage({ params }: { params: Promise<{
                   </p>
                 )}
                 {isMe ? (
-                  <p className="text-body">Upload your own QR from your profile; another admin approves it.</p>
+                  <p className="text-body">
+                    Upload your own QR from your profile{me.is_hr ? ", then approve it in Payroll (click your name). The admin sees it as self-approved." : "; another admin approves it."}
+                  </p>
                 ) : (
                   <QrUpload action={adminSetQr.bind(null, emp.id)} label={qr.active ? "Replace QR" : "Upload QR"} submitLabel="Save QR" />
                 )}

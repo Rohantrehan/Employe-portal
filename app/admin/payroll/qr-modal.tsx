@@ -110,6 +110,11 @@ export function QrModal({ row, monthName, today, onClose, onMarkPaid }: { row: P
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={qr.active.url} alt={`Payment QR for ${row.name}`} className="mx-auto aspect-square w-full max-w-[280px] rounded-2xl border border-line bg-white object-contain p-2" />
                 <p className="mt-2 text-xs text-body">Scan with any UPI app · on file since {formatDate(qr.active.since)}</p>
+                {qr.active.selfApproved && (
+                  <p className="mt-2">
+                    <Badge tone="warning">Self-approved by HR</Badge>
+                  </p>
+                )}
               </>
             ) : (
               <div className="mx-auto grid aspect-square w-full max-w-[280px] place-items-center rounded-2xl border border-dashed border-line px-6 text-sm text-body">

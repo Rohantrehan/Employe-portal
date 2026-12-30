@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight, KeyRound, ListChecks, BriefcaseBusiness, CalendarClock, ClipboardCheck, FileSignature, Palmtree, UserX, Users } from "lucide-react";
+import { ArrowUpRight, KeyRound, ShieldCheck, ListChecks, BriefcaseBusiness, CalendarClock, ClipboardCheck, FileSignature, Palmtree, UserX, Users } from "lucide-react";
 import { BarChart } from "@/components/charts/bar-chart";
 import { BarList, ChartCard, Headline } from "@/components/charts/chart-card";
 import { SERIES, formatValue } from "@/components/charts/chart-utils";
@@ -35,7 +35,7 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + Number(b), 0);
 
 export default async function AdminDashboard() {
   const { supabase, profile } = await requireRole("admin");
-  const [{ data, error }, { count: fixCount }, { data: contractRows }, { data: taskRows }, { data: rotation }] = await Promise.all([
+  const [{ data, error }, { count: fixCount }, { data: contractRows }, { data: taskRows }, { data: rotation }, { data: selfRows }] = await Promise.all([
     supabase.rpc("admin_dashboard"),
     supabase.from("clockout_fix_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
     supabase
@@ -44,7 +44,10 @@ export default async function AdminDashboard() {
       .gte("ends_on", new Date(Date.parse(todayIST() + "T00:00:00Z") - 30 * 86_400_000).toISOString().slice(0, 10)),
     supabase.from("employee_tasks").select("employee_id, kind, owner, done_at, profiles!employee_tasks_employee_id_fkey(full_name, emp_code)"),
     supabase.rpc("vault_rotation_needed"),
+    supabase.rpc("hr_self_approvals", { p_days: 60 }),
   ]);
+  // HR may approve their own clock-out fixes and payment QR; the admin sees every one here.
+  const selfApproved = (selfRows ?? []) as { kind: "clock_out" | "payment_qr"; employee_id: string; full_name: string; detail: string; decision: string; reviewed_at: string }[];
   const toRotate = (rotation ?? []) as { item_id: string; name: string; people: string[] }[];
   // Onboarding / offboarding lists that still have open steps.
   type TRow = { employee_id: string; kind: "onboarding" | "offboarding"; owner: string; done_at: string | null; profiles: { full_name: string; emp_code: string } | null };
@@ -159,6 +162,35 @@ export default async function AdminDashboard() {
                 </li>
               );
             })}
+          </ul>
+        </section>
+      )}
+
+      {selfApproved.length > 0 && (
+        <section aria-label="Self-approved by HR" className="card mt-6 p-5 sm:p-6">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-[18px] w-[18px] text-warning" />
+            <h2 className="text-base font-bold tracking-[-0.01em] text-ink">Self-approved by HR</h2>
+          </div>
+          <p className="mt-0.5 text-sm text-body">Clock-out fixes and payment QRs that HR approved for themselves in the last 60 days.</p>
+          <ul className="mt-3 divide-y divide-line">
+            {selfApproved.map((r, i) => (
+              <li key={i}>
+                <Link
+                  href={r.kind === "clock_out" ? `/admin/employees/${r.employee_id}` : "/admin/payroll"}
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-sm hover:text-brand"
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="font-semibold text-ink">{r.full_name}</span>
+                    <Badge tone={r.kind === "clock_out" ? "info" : "dark"}>{r.kind === "clock_out" ? "Clock-out fix" : "Payment QR"}</Badge>
+                    {r.kind === "clock_out" && <span className="text-body">{r.detail}</span>}
+                  </span>
+                  <span className="text-body">
+                    {r.decision === "rejected" ? "Refused" : "Approved"} {formatDate(r.reviewed_at)}
+                  </span>
+                </Link>
+              </li>
+            ))}
           </ul>
         </section>
       )}
