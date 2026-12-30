@@ -118,6 +118,9 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
     [rows, drafts],
   );
   const unsavedNew = changed.filter((r) => !r.payslipId).length;
+  // Saved drafts whose basic differs from the salary on the profile (e.g. a raise after the draft was saved).
+  const oldSalary = rows.filter((r) => !isLocked(r) && r.payslipId && n(drafts[r.employeeId].basic) !== r.profileBasic);
+  const applyNewSalary = (list: PayrollRow[]) => setDrafts((p) => ({ ...p, ...Object.fromEntries(list.map((r) => [r.employeeId, { ...p[r.employeeId], basic: String(r.profileBasic) }])) }));
   const savedDrafts = rows.filter((r) => r.status === "draft");
   const invalid = changed.some((r) => {
     const d = drafts[r.employeeId];
@@ -190,6 +193,21 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
       )}
 
       <RatingGuide />
+
+      {oldSalary.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/30 bg-warning-tint px-4 py-3 text-sm text-warning">
+          <p className="flex items-start gap-2.5">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              <b>{oldSalary.length}</b> draft{oldSalary.length === 1 ? "" : "s"} still use{oldSalary.length === 1 ? "s" : ""} an old basic salary (
+              {oldSalary.map((r) => `${r.name.split(" ")[0]}: ${formatINR(r.profileBasic)} now`).join(", ")}).
+            </span>
+          </p>
+          <Button size="sm" variant="secondary" onClick={() => applyNewSalary(oldSalary)} disabled={pending}>
+            Use new salar{oldSalary.length === 1 ? "y" : "ies"}
+          </Button>
+        </div>
+      )}
 
       {/* Action bar */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -276,7 +294,26 @@ export function PayrollSheet({ rows, month, today, isCurrentMonth }: { rows: Pay
                         </div>
                       </div>
                     </td>
-                    <td className="px-2 py-2">{moneyInput(r, "basic", locked, "Basic")}</td>
+                    <td className="px-2 py-2">
+                      {moneyInput(r, "basic", locked, "Basic")}
+                      {r.payslipId && (locked ? r.basic : n(d.basic)) !== r.profileBasic && (
+                        locked ? (
+                          <span className="mt-1 block w-[92px] text-right text-[11px] leading-tight text-body" title="Unpublish to change this payslip">
+                            Profile: {formatINR(r.profileBasic)}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => applyNewSalary([r])}
+                            disabled={pending}
+                            title={`Basic salary on the profile is now ${formatINR(r.profileBasic)}`}
+                            className="mt-1 block w-[92px] cursor-pointer text-right text-[11px] font-semibold leading-tight text-warning hover:underline"
+                          >
+                            Use {formatINR(r.profileBasic)}
+                          </button>
+                        )
+                      )}
+                    </td>
                     <Op>+</Op>
                     <td className="px-2 py-2">{moneyInput(r, "excellence", locked, "Excellence bonus")}</td>
                     <Op>+</Op>

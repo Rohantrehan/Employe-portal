@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { FileClock, Pencil, Plus, Trash2 } from "lucide-react";
+import { FileClock, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -47,11 +47,12 @@ const STATE: Record<ContractState, { label: string; tone: BadgeTone }> = {
 const n = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 const left = (b: PanelBalance) => b.allotted + b.carried - b.used - b.pending;
 
-function endAfter(start: string, months: number) {
+/** Last day of a term of `months` from `start` (pass `plusDays` = 2 with 0 months for "the day after"). */
+function endAfter(start: string, months: number, plusDays = 0) {
   const d = new Date(start + "T00:00:00Z");
   if (Number.isNaN(d.getTime())) return "";
   d.setUTCMonth(d.getUTCMonth() + months);
-  d.setUTCDate(d.getUTCDate() - 1);
+  d.setUTCDate(d.getUTCDate() - 1 + plusDays);
   return d.toISOString().slice(0, 10);
 }
 
@@ -71,7 +72,7 @@ export function ContractLeavePanel({
   types: ContractType[];
   today: string;
 }) {
-  const [record, setRecord] = useState<PanelContract | "new" | null>(null);
+  const [record, setRecord] = useState<PanelContract | "new" | "renew" | null>(null);
   const [editLeft, setEditLeft] = useState<{ b: PanelBalance; c: PanelContract; t: ContractType } | null>(null);
   const [removing, setRemoving] = useState<PanelContract | null>(null);
   const sorted = [...contracts].sort((a, b) => b.starts_on.localeCompare(a.starts_on));
@@ -89,14 +90,21 @@ export function ContractLeavePanel({
             : "No leave type follows the contract right now (Leave → Types)."
         }
         action={
-          <Button size="sm" variant="secondary" onClick={() => setRecord("new")}>
-            <Plus className="h-3.5 w-3.5" /> Record existing contract
-          </Button>
+          <>
+            {latest && (
+              <Button size="sm" onClick={() => setRecord("renew")}>
+                <RefreshCw className="h-3.5 w-3.5" /> Renew contract
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" onClick={() => setRecord("new")}>
+              <Plus className="h-3.5 w-3.5" /> {latest ? "Record other contract" : "Record existing contract"}
+            </Button>
+          </>
         }
       />
       {ending && (
         <p className="mx-5 mt-4 rounded-2xl bg-warning-tint px-4 py-2.5 text-[13px] text-warning sm:mx-6">
-          <b>Contract ends {formatDate(ending.ends_on)}</b> ({daysUntil(today, ending.ends_on) === 0 ? "today" : `in ${daysUntil(today, ending.ends_on)} days`}). Renew it to carry the unused leave over, or record {firstName}&apos;s exit.
+          <b>Contract ends {formatDate(ending.ends_on)}</b> ({daysUntil(today, ending.ends_on) === 0 ? "today" : `in ${daysUntil(today, ending.ends_on)} days`}). Use <b>Renew contract</b> to add the next one (unused leave carries over), or record {firstName}&apos;s exit.
         </p>
       )}
       {sorted.length === 0 ? (
@@ -172,7 +180,8 @@ export function ContractLeavePanel({
         <RecordModal
           employeeId={employeeId}
           firstName={firstName}
-          contract={record === "new" ? null : record}
+          contract={record === "new" || record === "renew" ? null : record}
+          renew={record === "renew"}
           latest={latest ?? null}
           types={types}
           today={today}
@@ -189,6 +198,7 @@ function RecordModal({
   employeeId,
   firstName,
   contract,
+  renew = false,
   latest,
   types,
   today,
@@ -197,6 +207,7 @@ function RecordModal({
   employeeId: string;
   firstName: string;
   contract: PanelContract | null;
+  renew?: boolean;
   latest: PanelContract | null;
   types: ContractType[];
   today: string;
@@ -205,8 +216,10 @@ function RecordModal({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [from, setFrom] = useState(contract?.starts_on ?? "");
-  const [to, setTo] = useState(contract?.ends_on ?? "");
+  // Renewal: starts the day after the latest contract ends, one year by default.
+  const renewFrom = renew && latest ? endAfter(latest.ends_on, 0, 2) : "";
+  const [from, setFrom] = useState(contract?.starts_on ?? renewFrom);
+  const [to, setTo] = useState(contract?.ends_on ?? (renewFrom ? endAfter(renewFrom, 12) : ""));
   const [note, setNote] = useState(contract?.note ?? "");
   const [left, setLeft] = useState<Record<string, string>>(() => Object.fromEntries(types.map((t) => [t.id, String(t.contract_quota)])));
   const isNew = !contract;
@@ -216,7 +229,7 @@ function RecordModal({
     start(async () => {
       setError(null);
       const leftNums: Record<string, number> = {};
-      if (isNew) {
+      if (isNew && !renew) {
         for (const t of types) {
           const raw = left[t.id]?.trim();
           if (raw === "" || raw == null) continue;
@@ -225,9 +238,10 @@ function RecordModal({
           leftNums[t.id] = v;
         }
       }
-      const res = await recordContract({ id: contract?.id ?? null, employeeId, from, to, note, left: isNew ? leftNums : undefined });
+      // A renewal sends no "leave left": the database carries the unused days over by itself.
+      const res = await recordContract({ id: contract?.id ?? null, employeeId, from, to, note, left: isNew && !renew ? leftNums : undefined });
       if (!res.ok) return setError(res.error);
-      toast.success(isNew ? "Contract recorded" : "Contract updated");
+      toast.success(renew ? "Contract renewed" : isNew ? "Contract recorded" : "Contract updated");
       onClose();
       router.refresh();
     });
@@ -236,9 +250,11 @@ function RecordModal({
     <Modal
       open
       onClose={() => !pending && onClose()}
-      title={isNew ? "Record existing contract" : "Edit recorded contract"}
+      title={renew ? "Renew contract" : isNew ? "Record existing contract" : "Edit recorded contract"}
       description={
-        isNew
+        renew
+          ? `The next contract for ${firstName}, signed on paper. The current one stays as it is; unused leave carries over automatically.`
+          : isNew
           ? `For a contract ${firstName} signed on paper before the portal. No letter is created. New contracts should be issued as letters instead.`
           : "Change the dates or the note. Leave left is changed on the contract's leave row."
       }
@@ -248,7 +264,7 @@ function RecordModal({
             Cancel
           </Button>
           <Button onClick={save} loading={pending}>
-            {isNew ? "Record contract" : "Save"}
+            {renew ? "Renew contract" : isNew ? "Record contract" : "Save"}
           </Button>
         </>
       }
@@ -277,7 +293,12 @@ function RecordModal({
           {from && to && to >= from && <span className="text-body">· {durationText(from, to)}</span>}
         </div>
       )}
-      {isNew && types.length > 0 && (
+      {renew && latest && (
+        <p className="mt-4 rounded-2xl bg-soft px-4 py-3 text-[13px] text-body">
+          Current contract: <b className="text-ink">{formatRange(latest.starts_on, latest.ends_on)}</b>. {types.length > 0 && `The new one comes with ${types.map((t) => `${n(t.contract_quota)} ${t.name}`).join(", ")}, plus whatever is unused now.`}
+        </p>
+      )}
+      {isNew && !renew && types.length > 0 && (
         <div className="mt-5 rounded-2xl border border-line p-4">
           <p className="text-sm font-semibold text-ink">Leave left on this contract today</p>
           <p className="mt-0.5 text-[13px] text-body">
